@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Бесконечная алгебраическая доска</title>
+    <script src="https://cloudflare.com"></script>
+    <style>
+        :root {
+            --bg: #ffffff; --grid: #e2e8f0; --panel: #f8fafc; --border: #cbd5e1;
+            --text: #0f172a; --accent: #2563eb; --slot-bg: rgba(37, 99, 235, 0.08);
+        }
+        [data-theme="dark"] {
+            --bg: #0f172a; --grid: #1e293b; --panel: #1e293b; --border: #334155;
+            --text: #f8fafc; --accent: #60a5fa; --slot-bg: rgba(96, 165, 250, 0.14);
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; background-color: var(--bg); color: var(--text);
+            font-family: "Cambria Math", "Times New Roman", serif;
+            height: 100vh; overflow: hidden; display: flex; flex-direction: column;
+        }
+        .tabs-bar {
+            position: relative; z-index: 35; background: var(--bg);
+            border-bottom: 1px solid var(--border); padding: 4px 12px 0;
+            display: flex; align-items: center; gap: 4px; overflow-x: auto;
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .tab {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 5px 10px; font-size: 13px; border: 1px solid var(--border);
+            border-bottom: none; border-radius: 6px 6px 0 0; background: var(--panel);
+            color: var(--text); cursor: pointer; user-select: none;
+        }
+        .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 500; }
+        .tab-close { font-size: 14px; line-height: 1; opacity: 0.7; padding: 0 2px; border-radius: 3px; }
+        .tab-close:hover { opacity: 1; background: rgba(0,0,0,0.2); }
+        .toolbar {
+            position: relative; z-index: 30; background: var(--panel);
+            border-bottom: 1px solid var(--border); padding: 7px 12px;
+            display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
+        button {
+            background: var(--bg); color: var(--text); border: 1px solid var(--border);
+            border-radius: 5px; padding: 4px 8px; font-size: 13px; cursor: pointer;
+        }
+        button:hover { border-color: var(--accent); color: var(--accent); }
+        button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+        .color-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); padding: 0; }
+        .color-dot.active { transform: scale(1.2); border-color: var(--text); }
+        #viewport {
+            position: relative; flex: 1; width: 100%; overflow: hidden;
+            background-color: var(--bg);
+            background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px),
+                              linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+            background-size: 24px 24px; cursor: text;
+        }
+        #viewport.panning { cursor: grab; }
+        #viewport.panning:active { cursor: grabbing; }
+        #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+        .note-block {
+            position: absolute; min-width: 60px; padding: 6px 10px;
+            font-size: 22px; line-height: 1.6; outline: none;
+            border: 1px dashed transparent; border-radius: 6px;
+            white-space: nowrap; z-index: 2;
+        }
+        .note-block:focus, .note-block:hover { border-color: var(--border); }
+        .block-controls {
+            position: absolute; top: -18px; left: 4px; display: inline-flex; gap: 3px;
+            opacity: 0; font-family: sans-serif; user-select: none; transition: 0.15s;
+        }
+        .note-block:hover .block-controls, .note-block:focus .block-controls, .note-block:focus-within .block-controls { opacity: 1; }
+        .drag-handle, .del-handle {
+            font-size: 11px; background: var(--panel); border: 1px solid var(--border);
+            border-radius: 4px; padding: 0 6px; color: var(--text); line-height: 16px;
+        }
+        .drag-handle { cursor: move; }
+        .del-handle { cursor: pointer; color: #ef4444; font-weight: bold; }
+        .del-handle:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
+        #draw-canvas {
+            position: absolute; left: -5000px; top: -5000px;
+            width: 10000px; height: 10000px; z-index: 5;
+            pointer-events: none; touch-action: none;
+        }
+        #draw-canvas.drawing { pointer-events: auto; cursor: crosshair; }
+        .slot {
+            display: inline-block; min-width: 14px; padding: 0 3px;
+            background: var(--slot-bg); border-bottom: 1px dashed var(--accent);
+            border-radius: 3px; text-align: center; line-height: 1.2;
+        }
+        .slot:focus { outline: 1px solid var(--accent); background: transparent; }
+        .math-box { display: inline-flex; align-items: center; vertical-align: middle; margin: 0 3px; line-height: 1.1; }
+        .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 4px; }
+        .frac-num { border-bottom: 1.5px solid currentColor; padding: 0 4px 2px; }
+        .frac-den { padding: 2px 4px 0; }
+        .big-op { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 4px; }
+        .big-sym { font-size: 32px; line-height: 0.95; }
+        .lim { font-size: 13px; }
+        .sup, .sub { font-size: 14px; }
+        .sup { vertical-align: super; }
+        .sub { vertical-align: sub; }
+        .comb { display: inline-flex; flex-direction: column; font-size: 13px; line-height: 1.05; margin-left: 1px; vertical-align: middle; }
+        .sys-wrap { display: inline-flex; align-items: center; vertical-align: middle; margin: 4px; }
+        .curly { font-size: 54px; font-weight: 300; line-height: 1; margin-right: 4px; transform: scaleY(1.2); }
+        .sys-rows { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+        .brace-wrap { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 4px; line-height: 1.1; }
+        .brace-svg { width: 100%; height: 12px; display: block; overflow: visible; }
+        .brace-lbl { font-size: 14px; padding: 1px 0; }
+        .mat-wrap, .det-wrap {
+            display: inline-flex; align-items: center; vertical-align: middle; margin: 4px;
+            border-left: 2px solid currentColor; border-right: 2px solid currentColor;
+            padding: 2px 6px;
+        }
+        .mat-wrap { border-radius: 8px; }
+        .det-wrap { border-radius: 0; }
+        .mat-grid { display: grid; grid-template-columns: repeat(2, auto); gap: 6px 14px; }
+        .sqrt-wrap { display: inline-flex; align-items: center; vertical-align: middle; }
+        .sqrt-top { border-top: 1.5px solid currentColor; padding: 1px 4px 0; }
+        .hud {
+            position: fixed; bottom: 12px; right: 14px; z-index: 30;
+            background: var(--panel); border: 1px solid var(--border);
+            padding: 5px 10px; border-radius: 6px; font-family: sans-serif; font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="tabs-bar" id="tabsBar"></div>
+
+<div class="toolbar" onmousedown="event.preventDefault()">
+    <button onclick="insTpl('frac')">a/b</button>
+    <button onclick="insTpl('sup')">xⁿ</button>
+    <button onclick="insTpl('sub')">xᵢ</button>
+    <button onclick="insTpl('sqrt')">√x</button>
+    <button onclick="insTpl('sum')">∑ᵢ₌₁ⁿ</button>
+    <button onclick="insTpl('prod')">∏ᵢ₌₁ⁿ</button>
+    <button onclick="insTpl('ubrace')" title="Фигурная скобка снизу с подписью">⏟ снизу</button>
+    <button onclick="insTpl('obrace')" title="Фигурная скобка сверху с подписью">⏞ сверху</button>
+    <button onclick="insTpl('sys')">{ Система</button>
+    <button onclick="insTpl('mat')">( Матрица )</button>
+    <button onclick="insTpl('det')">| Определитель |</button>
+    <div class="sep"></div>
+    <button onclick="insText(' ≡ ')">≡</button>
+    <button onclick="insText(' ≢ ')">≢</button>
+    <button onclick="insTpl('mod')">(mod m)</button>
+    <button onclick="insText(' ∣ ')">a | b</button>
+    <button onclick="insText(' ∤ ')">a ∤ b</button>
+    <button onclick="insText('φ(n)')">φ(n)</button>
+    <button onclick="insTpl('cnk')">Cₙᵏ</button>
+    <button onclick="insTpl('ank')">Aₙᵏ</button>
+    <button onclick="insTpl('floor')">⌊x⌋</button>
+    <button onclick="insTpl('fract')">{x}</button>
+    <div class="sep"></div>
+    <button onclick="insText(' ↪ ')" title="Угловая стрелка вправо">↪</button>
+    <button onclick="insText(' ↳ ')" title="Угловая стрелка вниз-вправо">↳</button>
+    <button onclick="insText(' ⇒ ')" title="Следует">⇒</button>
+    <button onclick="insText(' ⇔ ')" title="Равносильно">⇔</button>
+    <button onclick="insText(' → ')">→</button>
+    <button onclick="insText(' ↦ ')">↦</button>
+    <button onclick="insText(' ∈ ')">∈</button>
+    <button onclick="insText(' ∉ ')">∉</button>
+    <button onclick="insText('ℤ')">ℤ</button>
+    <button onclick="insText('ℕ')">ℕ</button>
+    <button onclick="insText('ℚ')">ℚ</button>
+    <button onclick="insText('ℝ')">ℝ</button>
+    <button onclick="insText('∀')">∀</button>
+    <button onclick="insText('∃')">∃</button>
+    <div class="sep"></div>
+    <button onclick="insText('α')">α</button>
+    <button onclick="insText('β')">β</button>
+    <button onclick="insText('γ')">γ</button>
+    <button onclick="insText('δ')">δ</button>
+    <button onclick="insText('ε')">ε</button>
+    <button onclick="insText('λ')">λ</button>
+    <button onclick="insText('μ')">μ</button>
+    <button onclick="insText('π')">π</button>
+    <button onclick="insText('σ')">σ</button>
+    <button onclick="insText('φ')">φ</button>
+    <button onclick="insText('ω')">ω</button>
+    <div class="sep"></div>
+    <button id="modeText" class="active" onclick="setMode('text')">⌨️ Текст</button>
+    <button id="modePan" onclick="setMode('pan')">✋ Рука</button>
+    <button id="modePen" onclick="setMode('pen')">✏️ Карандаш</button>
+    <button id="modeMarker" onclick="setMode('marker')">🖍️ Маркер</button>
+    <button id="modeEraser" onclick="setMode('eraser')">🧽 Ластик</button>
+    <button class="color-dot active" style="background:#ef4444" onclick="setColor('#ef4444', this)"></button>
+    <button class="color-dot" style="background:#2563eb" onclick="setColor('#2563eb', this)"></button>
+    <button class="color-dot" style="background:#10b981" onclick="setColor('#10b981', this)"></button>
+    <button class="color-dot" style="background:#eab308" onclick="setColor('#eab308', this)"></button>
+    <button onclick="undoStroke()" title="Отменить последний штрих (Ctrl+Z)">↩️</button>
+    <button onclick="clearCanvas()">Стереть линии</button>
+    <div class="sep"></div>
+    <button onclick="modRow(1)">+ строка</button>
+    <button onclick="modRow(-1)">- строка</button>
+    <button onclick="modCol(1)">+ столбец</button>
+    <button onclick="modCol(-1)">- столбец</button>
+    <button onclick="resetView()">🎯 Центр</button>
+    <button onclick="exportPNG()" style="font-weight:600;">🖼️ PNG</button>
+    <button onclick="toggleTheme()">🌙/☀️</button>
+    <button onclick="clearAll()">Очистить лист</button>
+</div>
+
+<div id="viewport">
+    <div id="world">
+        <canvas id="draw-canvas" width="10000" height="10000"></canvas>
+    </div>
+</div>
+<div class="hud" id="hud">X: 0, Y: 0 | 100%</div>
+<script>
+    const tabsBar = document.getElementById('tabsBar');
+    const viewport = document.getElementById('viewport');
+    const world = document.getElementById('world');
+    const canvas = document.getElementById('draw-canvas');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const s = (val = '') => `<span class="slot" contenteditable="true">${val}</span>`;
+
+    let boards = [], activeBoardId = null;
+    let panX = 40, panY = 40, scale = 1, mode = 'text', spacePressed = false;
+    let isPanning = false, startPanX = 0, startPanY = 0, activeBlock = null;
+    let drawColor = '#ef4444', isDrawing = false, strokes = [], currentStroke = null;
+
+    function renderTabs() {
+        tabsBar.innerHTML = '';
+        boards.forEach(b => {
+            const tab = document.createElement('div');
+            tab.className = 'tab' + (b.id === activeBoardId ? ' active' : '');
+            const title = document.createElement('span');
+            title.textContent = b.name;
+            title.ondblclick = (e) => {
+                e.stopPropagation();
+                const name = prompt('Название листа:', b.name);
+                if (name && name.trim()) { b.name = name.trim(); saveStore(); renderTabs(); }
+            };
+            tab.appendChild(title);
+            if (boards.length > 1) {
+                const close = document.createElement('span');
+                close.className = 'tab-close'; close.textContent = '×';
+                close.onclick = (e) => { e.stopPropagation(); deleteBoard(b.id); };
+                tab.appendChild(close);
+            }
+            tab.onclick = () => switchBoard(b.id);
+            tabsBar.appendChild(tab);
+        });
+        const addBtn = document.createElement('button');
+        addBtn.textContent = '+ Лист';
+        addBtn.style.marginBottom = '3px';
+        addBtn.onclick = createNewBoard;
+        tabsBar.appendChild(addBtn);
+    }
+
+    function createNewBoard() {
+        saveCurrentToMemory();
+        const id = 'b_' + Date.now();
+        boards.push({
+            id, name: 'Лист ' + (boards.length + 1),
+            view: { panX: 40, panY: 40, scale: 1 }, blocks: [], strokes: []
+        });
+        switchBoard(id);
+    }
+
+    function deleteBoard(id) {
+        if (boards.length <= 1) return;
+        boards = boards.filter(b => b.id !== id);
+        if (activeBoardId === id) switchBoard(boards[0].id, false);
+        else { saveStore(); renderTabs(); }
+    }
+
+    function switchBoard(id, savePrev = true) {
+        if (savePrev && activeBoardId) saveCurrentToMemory();
+        activeBoardId = id;
+        const b = boards.find(x => x.id === id);
+        world.querySelectorAll('.note-block').forEach(el => el.remove());
+        panX = b.view.panX; panY = b.view.panY; scale = b.view.scale;
+        b.blocks.forEach(bl => createBlock(parseFloat(bl.x), parseFloat(bl.y), bl.html));
+        strokes = JSON.parse(JSON.stringify(b.strokes || []));
+        redrawAllStrokes(); updateTransform(); renderTabs(); saveStore();
+    }
+    function updateTransform() {
+        world.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+        const g = 24 * scale;
+        viewport.style.backgroundSize = `${g}px ${g}px`;
+        viewport.style.backgroundPosition = `${panX}px ${panY}px`;
+        hud.textContent = `X: ${Math.round(-panX)} Y: ${Math.round(-panY)} | ${Math.round(scale * 100)}% | Двойной клик по вкладке — переименовать`;
+    }
+
+    function screenToWorld(clientX, clientY) {
+        const rect = viewport.getBoundingClientRect();
+        return { x: (clientX - rect.left - panX) / scale, y: (clientY - rect.top - panY) / scale };
+    }
+
+    function createBlock(x, y, html = '<div><br></div>') {
+        const block = document.createElement('div');
+        block.className = 'note-block';
+        block.contentEditable = 'true';
+        block.spellcheck = false;
+        block.style.left = Math.round(x / 12) * 12 + 'px';
+        block.style.top = Math.round(y / 12) * 12 + 'px';
+        block.innerHTML = `<span class="block-controls" contenteditable="false"><span class="drag-handle">✥ перетащить</span><span class="del-handle" title="Удалить блок">×</span></span>` + html;
+        world.appendChild(block);
+        attachBlockEvents(block);
+        activeBlock = block;
+        return block;
+    }
+
+    function attachBlockEvents(block) {
+        block.addEventListener('focusin', () => activeBlock = block);
+        block.addEventListener('input', save);
+        const delBtn = block.querySelector('.del-handle');
+        if (delBtn) {
+            delBtn.onmousedown = (e) => {
+                e.stopPropagation(); e.preventDefault();
+                if (activeBlock === block) activeBlock = null;
+                block.remove(); save();
+            };
+        }
+        const handle = block.querySelector('.drag-handle');
+        if (handle) {
+            handle.onmousedown = (e) => {
+                e.stopPropagation(); e.preventDefault();
+                const startX = e.clientX, startY = e.clientY;
+                const origL = parseFloat(block.style.left), origT = parseFloat(block.style.top);
+                const onMove = (ev) => {
+                    block.style.left = origL + (ev.clientX - startX) / scale + 'px';
+                    block.style.top = origT + (ev.clientY - startY) / scale + 'px';
+                };
+                const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); save(); };
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+            };
+        }
+    }
+
+    viewport.addEventListener('mousedown', (e) => {
+        if (e.button === 1 || spacePressed || mode === 'pan') {
+            isPanning = true; startPanX = e.clientX - panX; startPanY = e.clientY - panY;
+            e.preventDefault(); return;
+        }
+        if (mode === 'text' && (e.target === viewport || e.target === world)) {
+            const pt = screenToWorld(e.clientX, e.clientY);
+            const b = createBlock(pt.x, pt.y);
+            setTimeout(() => b.focus(), 0);
+            save();
+        }
+    });
+
+    window.addEventListener('mousemove', (e) => { if (isPanning) { panX = e.clientX - startPanX; panY = e.clientY - startPanY; updateTransform(); } });
+    window.addEventListener('mouseup', () => { if (isPanning) { isPanning = false; save(); } });
+
+    viewport.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+            const oldScale = scale;
+            scale = Math.min(2.5, Math.max(0.3, scale * (e.deltaY < 0 ? 1.1 : 0.9)));
+            const rect = viewport.getBoundingClientRect();
+            const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+            panX = mx - (mx - panX) * (scale / oldScale); panY = my - (my - panY) * (scale / oldScale);
+        } else { panX -= e.deltaX; panY -= e.deltaY; }
+        updateTransform();
+    }, { passive: false });
+    const uSvg = `<svg class="brace-svg" viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1,1 Q1,6 12,6 L44,6 Q50,6 50,11 Q50,6 56,6 L88,6 Q99,6 99,1" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+    const oSvg = `<svg class="brace-svg" viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M1,11 Q1,6 12,6 L44,6 Q50,6 50,1 Q50,6 56,6 L88,6 Q99,6 99,11" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+
+    const templates = {
+        frac:   () => `<span class="frac" contenteditable="false"><span class="frac-num">${s('a')}</span><span class="frac-den">${s('b')}</span></span>&nbsp;`,
+        sup:    () => `<span class="sup" contenteditable="false">${s('n')}</span>&nbsp;`,
+        sub:    () => `<span class="sub" contenteditable="false">${s('i')}</span>&nbsp;`,
+        sqrt:   () => `<span class="sqrt-wrap" contenteditable="false">√<span class="sqrt-top">${s('x')}</span></span>&nbsp;`,
+        sum:    () => `<span class="big-op" contenteditable="false"><span class="lim">${s('n')}</span><span class="big-sym">∑</span><span class="lim">${s('i=1')}</span></span>&nbsp;`,
+        prod:   () => `<span class="big-op" contenteditable="false"><span class="lim">${s('n')}</span><span class="big-sym">∏</span><span class="lim">${s('i=1')}</span></span>&nbsp;`,
+        ubrace: () => `<span class="brace-wrap" contenteditable="false"><span>${s('a₁ + a₂ + … + aₙ')}</span>${uSvg}<span class="brace-lbl">${s('n слагаемых')}</span></span>&nbsp;`,
+        obrace: () => `<span class="brace-wrap" contenteditable="false"><span class="brace-lbl">${s('n множителей')}</span>${oSvg}<span>${s('a · a · … · a')}</span></span>&nbsp;`,
+        mod:    () => `&nbsp;(mod <span contenteditable="false">${s('m')}</span>)&nbsp;`,
+        cnk:    () => `<span class="math-box" contenteditable="false">C<span class="comb"><span>${s('k')}</span><span>${s('n')}</span></span></span>&nbsp;`,
+        ank:    () => `<span class="math-box" contenteditable="false">A<span class="comb"><span>${s('k')}</span><span>${s('n')}</span></span></span>&nbsp;`,
+        floor:  () => `<span class="math-box" contenteditable="false">⌊${s('x')}⌋</span>&nbsp;`,
+        fract:  () => `<span class="math-box" contenteditable="false">{${s('x')}}</span>&nbsp;`,
+        sys:    () => `<div class="sys-wrap" contenteditable="false"><span class="curly">{</span><div class="sys-rows"><div class="sys-row">${s('x ≡ 2 (mod 3)')}</div><div class="sys-row">${s('x ≡ 3 (mod 5)')}</div></div></div>`,
+        mat:    () => `<div class="mat-wrap" contenteditable="false"><div class="mat-grid" data-cols="2" style="grid-template-columns:repeat(2,auto)">${s('a')}${s('b')}${s('c')}${s('d')}</div></div>&nbsp;`,
+        det:    () => `<div class="det-wrap" contenteditable="false"><div class="mat-grid" data-cols="2" style="grid-template-columns:repeat(2,auto)">${s('a')}${s('b')}${s('c')}${s('d')}</div></div>&nbsp;`
+    };
+
+    function insHTML(html) {
+        setMode('text');
+        if (!activeBlock || !world.contains(activeBlock)) {
+            const pt = screenToWorld(window.innerWidth / 3, window.innerHeight / 3);
+            activeBlock = createBlock(pt.x, pt.y); activeBlock.focus();
+        }
+        document.execCommand('insertHTML', false, html); save();
+    }
+    function insText(txt) { insHTML(txt); }
+    function insTpl(name) {
+        insHTML(templates[name]());
+        const slots = activeBlock.querySelectorAll('.slot');
+        if (slots.length) slots[slots.length - 1].focus();
+    }
+
+    function getActiveBox() {
+        return document.activeElement?.closest('.sys-rows, .mat-grid') ||
+               window.getSelection().anchorNode?.parentElement?.closest('.sys-rows, .mat-grid');
+    }
+
+    function modRow(delta) {
+        const box = getActiveBox(); if (!box) return;
+        if (box.classList.contains('sys-rows')) {
+            if (delta > 0) {
+                const row = document.createElement('div');
+                row.className = 'sys-row'; row.innerHTML = s('...');
+                box.appendChild(row); row.querySelector('.slot').focus();
+            } else if (box.children.length > 1) { box.lastElementChild.remove(); box.lastElementChild.querySelector('.slot')?.focus(); }
+        } else if (box.classList.contains('mat-grid')) {
+            const cols = parseInt(box.dataset.cols || 2);
+            if (delta > 0) { for (let i = 0; i < cols; i++) box.insertAdjacentHTML('beforeend', s('0')); box.lastElementChild.focus(); }
+            else if (box.children.length > cols) { for (let i = 0; i < cols; i++) box.lastElementChild.remove(); box.lastElementChild?.focus(); }
+        }
+        save();
+    }
+
+    function modCol(delta) {
+        const box = getActiveBox(); if (!box || !box.classList.contains('mat-grid')) return;
+        const cols = parseInt(box.dataset.cols || 2), rows = Math.round(box.children.length / cols);
+        if (delta > 0) {
+            for (let r = rows; r >= 1; r--) box.children[r * cols - 1].insertAdjacentHTML('afterend', s('0'));
+            box.dataset.cols = cols + 1; box.style.gridTemplateColumns = `repeat(${cols + 1}, auto)`;
+        } else if (cols > 1) {
+            for (let r = rows; r >= 1; r--) box.children[r * cols - 1].remove();
+            box.dataset.cols = cols - 1; box.style.gridTemplateColumns = `repeat(${cols - 1}, auto)`;
+        }
+        save();
+    }
+    function redrawAllStrokes() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const st of strokes) {
+            if (st.pts.length < 2) continue;
+            ctx.beginPath(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            if (st.mode === 'eraser') {
+                ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 24; ctx.globalAlpha = 1;
+            } else {
+                ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = st.color;
+                ctx.lineWidth = st.mode === 'marker' ? 16 : 2.5;
+                ctx.globalAlpha = st.mode === 'marker' ? 0.3 : 1;
+            }
+            ctx.moveTo(st.pts[0].x, st.pts[0].y);
+            for (let i = 1; i < st.pts.length; i++) ctx.lineTo(st.pts[i].x, st.pts[i].y);
+            ctx.stroke();
+        }
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+
+    function undoStroke() { if (strokes.length) { strokes.pop(); redrawAllStrokes(); save(); } }
+
+    function setMode(m) {
+        mode = m;
+        ['modeText', 'modePan', 'modePen', 'modeMarker', 'modeEraser'].forEach(id => document.getElementById(id).classList.remove('active'));
+        document.getElementById('mode' + m[0].toUpperCase() + m.slice(1)).classList.add('active');
+        canvas.classList.toggle('drawing', ['pen', 'marker', 'eraser'].includes(m));
+        viewport.classList.toggle('panning', m === 'pan' || spacePressed);
+    }
+
+    function setColor(c, el) {
+        drawColor = c;
+        document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+        el.classList.add('active');
+        if (['text', 'pan', 'eraser'].includes(mode)) setMode('pen');
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+        if (!['pen', 'marker', 'eraser'].includes(mode)) return;
+        isDrawing = true; currentStroke = { mode, color: drawColor, pts: [{ x: e.offsetX, y: e.offsetY }] };
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        if (!isDrawing || !currentStroke) return;
+        const prev = currentStroke.pts[currentStroke.pts.length - 1], pt = { x: e.offsetX, y: e.offsetY };
+        currentStroke.pts.push(pt);
+        ctx.beginPath(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        if (mode === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.lineWidth = 24; ctx.globalAlpha = 1; }
+        else { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = drawColor; ctx.lineWidth = mode === 'marker' ? 16 : 2.5; ctx.globalAlpha = mode === 'marker' ? 0.3 : 1; }
+        ctx.moveTo(prev.x, prev.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+    });
+
+    window.addEventListener('pointerup', () => {
+        if (isDrawing && currentStroke) { isDrawing = false; strokes.push(currentStroke); currentStroke = null; ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; save(); }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && ['pen', 'marker', 'eraser'].includes(mode)) { e.preventDefault(); undoStroke(); }
+        if (e.code === 'Space' && document.activeElement.tagName !== 'DIV' && !document.activeElement.classList.contains('slot')) { spacePressed = true; viewport.classList.add('panning'); }
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            const slots = Array.from(world.querySelectorAll('.slot'));
+            const next = slots[(slots.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + slots.length) % slots.length];
+            if (next) next.focus();
+        }
+    });
+    window.addEventListener('keyup', (e) => { if (e.code === 'Space') { spacePressed = false; if (mode !== 'pan') viewport.classList.remove('panning'); } });
+
+    function clearCanvas() { strokes = []; ctx.clearRect(0, 0, canvas.width, canvas.height); save(); }
+    function resetView() { panX = 40; panY = 40; scale = 1; updateTransform(); save(); }
+
+    function saveCurrentToMemory() {
+        const b = boards.find(x => x.id === activeBoardId); if (!b) return;
+        b.view = { panX, panY, scale };
+        b.strokes = JSON.parse(JSON.stringify(strokes));
+        b.blocks = Array.from(world.querySelectorAll('.note-block')).map(el => ({
+            x: el.style.left, y: el.style.top,
+            html: el.innerHTML.replace(/<span class="block-controls"[^>]*>.*?<\/span>/, '')
+        }));
+    }
+    function saveStore() { localStorage.setItem('inf_boards_v2', JSON.stringify({ boards, activeBoardId })); }
+    function save() { saveCurrentToMemory(); saveStore(); }
+
+    function exportPNG() {
+        html2canvas(viewport, { scale: 2 }).then(c => { const a = document.createElement('a'); a.download = 'board.png'; a.href = c.toDataURL('image/png'); a.click(); });
+    }
+    function toggleTheme() {
+        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+        localStorage.setItem('grid_theme', dark ? 'light' : 'dark');
+    }
+    function clearAll() { world.querySelectorAll('.note-block').forEach(b => b.remove()); clearCanvas(); createBlock(40, 40); save(); }
+
+    window.addEventListener('load', () => {
+        if (localStorage.getItem('grid_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        const saved = JSON.parse(localStorage.getItem('inf_boards_v2') || 'null');
+        if (saved && saved.boards?.length) {
+            boards = saved.boards; switchBoard(saved.activeBoardId || boards[0].id, false);
+        } else {
+            boards = [{ id: 'b_1', name: 'Лист 1', view: { panX: 40, panY: 40, scale: 1 }, strokes: [], blocks: [{ x: '40px', y: '40px', html: `<div>Пример скобки снизу и угловой стрелки:</div><div><span class="brace-wrap" contenteditable="false"><span>${s('a₁ + a₂ + … + aₙ')}</span>${uSvg}<span class="brace-lbl">${s('n слагаемых')}</span></span> &nbsp;↪&nbsp; ${s('Sₙ')}</div>` }] }];
+            switchBoard('b_1', false);
+        }
+    });
+</script>
+</body>
+</html>
